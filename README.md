@@ -199,6 +199,8 @@ node .\scripts\verify-e2e-microservices.mjs
 
 ## ☁️ Cloud Delivery, DevSecOps & Documentation
 
+> **Cloud status:** Azure is the target provider, but cloud image publication, AKS deployment, and Terraform apply are disabled by default. Local Docker Compose/Minikube and CI validation remain available. See [Cloud Deployment Status](./docs/CLOUD_DEPLOYMENT_STATUS.md). This describes repository configuration, not live Azure resource state.
+
 - **Cloud Target:** Microsoft Azure (AKS, ACR, Azure Database for PostgreSQL, Event Hubs, Key Vault, Front Door) via **Terraform** (`terraform/environments/azure/`).
 - **CI/CD:** **Azure DevOps** (`azure-devops/pipelines/` for all 8 services + `infra.yml`).
 - **Local Deployment:** `./platform-minikube.ps1 up -Build` (local Kubernetes parity + `devsecops/` gates).

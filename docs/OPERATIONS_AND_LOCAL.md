@@ -2,7 +2,9 @@
 
 > **Visual Blueprint:** [`docs/Diagrams.drawio`](./Diagrams.drawio) (Tab 4)
 
-## 1. Unified Local & Azure CLI (`platform-minikube.ps1`)
+## 1. Unified Local CLI (`platform-minikube.ps1`)
+
+Azure is the intended cloud provider, but cloud deployment and Terraform apply are currently disabled. Review [Cloud Deployment Status](./CLOUD_DEPLOYMENT_STATUS.md) before any Azure operation. Do not run `apply` while the opt-in remains disabled.
 ```powershell
 # Audit local tooling & run all 6 DevSecOps shift-left gates
 ./platform-minikube.ps1 tools
@@ -17,9 +19,8 @@
 ./platform-minikube.ps1 performance
 ./platform-minikube.ps1 rollback
 
-# Azure Cloud Terraform operations
+# Optional Azure plan only after account, backend, and workspace are confirmed; do not apply while cloud rollout is paused.
 ./platform-minikube.ps1 plan -Platform azure -Environment dev
-./platform-minikube.ps1 apply -Platform azure -Environment dev
 
 # Regenerate docs/Diagrams.drawio
 ./platform-minikube.ps1 sync-diagrams

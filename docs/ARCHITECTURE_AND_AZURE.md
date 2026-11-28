@@ -1,5 +1,7 @@
 # 🏗️ Architecture & Azure Cloud Infrastructure (`healthtech-platform`)
 
+> **Status:** Azure is the intended provider. The Terraform topology is a design and checked-in implementation, not proof of provisioned infrastructure. Azure DevOps cloud publication/deployment and Terraform apply are opt-in and disabled by default. See [Cloud Deployment Status](./CLOUD_DEPLOYMENT_STATUS.md).
+
 > **Visual Blueprint:** [`docs/Diagrams.drawio`](./Diagrams.drawio) (Tabs 1 & 2)
 
 ## 1. Domain Microservices & Edge Topology
@@ -16,7 +18,7 @@
 - **Data & Observability:** PostgreSQL 18, Redis 8.8.1, Kafka 8.3.2 (KRaft), Elastic Stack 9.5.5 (Elasticsearch, Kibana, Elastic Agent).
 
 ## 2. Azure Cloud Infrastructure (`terraform/environments/azure`)
-All cloud infrastructure is provisioned exclusively on **Microsoft Azure** via Terraform (`dev`, `staging`, `prod` workspaces) using `terraform/modules/azure/`:
+The target cloud infrastructure is defined for **Microsoft Azure** via Terraform (`dev`, `staging`, `prod` workspaces) using `terraform/modules/azure/`:
 
 | Capability | Azure Service / Module |
 | :--- | :--- |

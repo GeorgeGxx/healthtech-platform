@@ -1,5 +1,7 @@
 # 🛡️ DevSecOps & Azure DevOps CI/CD (`healthtech-platform`)
 
+> **Cloud deployment is paused:** Azure publication and AKS deploy stages require `enableCloudDeploy: true` (default `false`). Terraform apply requires `enableCloudPlanApply: true` (default `false`). See [Cloud Deployment Status](./CLOUD_DEPLOYMENT_STATUS.md).
+
 > **Visual Blueprint:** [`docs/Diagrams.drawio`](./Diagrams.drawio) (Tab 3)
 
 ## 1. Centralized DevSecOps Hub (`devsecops/`)
@@ -14,8 +16,8 @@ All shift-left, supply-chain, policy, and post-deploy verification controls live
 ## 2. Azure DevOps Pipelines (`azure-devops/`)
 - **Infrastructure (`azure-devops/pipelines/infra.yml` + `templates/infra-stages.yml`):**
   1. TFLint + Trivy IaC security scan
-  2. `terraform fmt`, `validate`, and saved `plan` artifact
-  3. Environment-gated `apply` to `dev`, `staging`, and `prod` (Dual-Dataplane)
+  2. `terraform fmt`, `validate`, and saved `plan` artifact (the plan stage uses an Azure DevOps AzureCLI service connection and is cloud-connected)
+  3. Optional environment-gated `apply` to `dev`, `staging`, and `prod` (Dual-Dataplane); it is excluded unless explicitly enabled.
 - **8 Service Pipelines (`azure-devops/pipelines/<service>.yml` + `templates/app-stages.yml`):**
   - `frontend.yml`, `appointment-service.yml`, `patient-service.yml`, `billing-service.yml`, `pharmacy-service.yml`, `notification-service.yml`, `clinical-records-service.yml`, `staff-service.yml`
-  - Stages: Unit Tests -> SAST/Secrets -> BuildKit Image + CycloneDX SBOM -> Trivy Container Scan -> Conftest & Cosign Gate -> Push to Azure ACR -> Helm Deploy to AKS (`k8s/helm`) -> Newman/k6/ZAP Gates -> Atomic Rollback (`steps/helm-rollback.yml`).
+  - Validation stages include Unit Tests -> SAST/Secrets -> BuildKit Image + CycloneDX SBOM -> Trivy Container Scan -> Conftest & Cosign Gate. Azure ACR push, AKS deployment, post-deployment checks, and rollback stages are conditional on the disabled-by-default `enableCloudDeploy` opt-in.
