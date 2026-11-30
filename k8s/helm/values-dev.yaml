@@ -2,3 +2,6 @@ global:
   environment: dev
   namespace: dev
   imagePullPolicy: IfNotPresent
+
+secrets:
+  create: true

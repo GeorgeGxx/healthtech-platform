@@ -76,6 +76,65 @@ function Show-Success { param([string]$Msg) Write-Host "  [OK] $Msg" -Foreground
 function Show-Warn    { param([string]$Msg) Write-Host "  [WARN] $Msg" -ForegroundColor Yellow }
 function Show-Info    { param([string]$Msg) Write-Host "  [INFO] $Msg" -ForegroundColor Cyan }
 
+function Get-KubernetesSecretValue {
+    param([string]$Name, [string]$Key, [string]$Namespace)
+    $encoded = & kubectl get secret $Name -n $Namespace -o "jsonpath={.data.$Key}" 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $encoded) { return $null }
+    return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$encoded))
+}
+
+function Set-KubernetesSecret {
+    param([string]$Name, [string]$Namespace, [hashtable]$Data, [switch]$HelmManaged)
+    $metadata = @{ name = $Name; namespace = $Namespace }
+    if ($HelmManaged) {
+        $metadata.labels = @{ "app.kubernetes.io/managed-by" = "Helm" }
+        $metadata.annotations = @{
+            "meta.helm.sh/release-name" = $helmRelease
+            "meta.helm.sh/release-namespace" = $Namespace
+        }
+    }
+    $manifest = [ordered]@{
+        apiVersion = "v1"; kind = "Secret"
+        metadata = $metadata
+        type = "Opaque"; stringData = $Data
+    } | ConvertTo-Json -Depth 8 -Compress
+    $manifest | & kubectl apply -f - | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not apply Kubernetes Secret '$Name' in '$Namespace'." }
+}
+
+function New-SecureCredential {
+    param([int]$ByteCount = 48)
+    $bytes = [byte[]]::new($ByteCount)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    return [Convert]::ToBase64String($bytes).TrimEnd("=").Replace("+", "-").Replace("/", "_")
+}
+
+function Ensure-HealthTechMinikubeSecrets {
+    param([string]$Namespace)
+    $dbPassword = Get-KubernetesSecretValue -Name "healthtech-db-credentials" -Key "POSTGRES_PASSWORD" -Namespace $Namespace
+    $appDbPassword = Get-KubernetesSecretValue -Name "healthtech-app-secrets" -Key "DB_PASSWORD" -Namespace $Namespace
+    if ($appDbPassword -in @("change-me-in-vault", "healthtech_dev_only")) { $appDbPassword = $null }
+    if ($dbPassword -and $appDbPassword -and $dbPassword -cne $appDbPassword) {
+        throw "PostgreSQL and application secrets differ in namespace '$Namespace'; refusing to silently break database access."
+    }
+    if (-not $dbPassword) { $dbPassword = if ($appDbPassword) { $appDbPassword } else { New-SecureCredential -ByteCount 36 } }
+    Set-KubernetesSecret -Name "healthtech-db-credentials" -Namespace $Namespace -Data @{ POSTGRES_PASSWORD = $dbPassword }
+
+    $phiKey = Get-KubernetesSecretValue -Name "healthtech-app-secrets" -Key "PHI_ENCRYPTION_KEY" -Namespace $Namespace
+    $hmacSecret = Get-KubernetesSecretValue -Name "healthtech-app-secrets" -Key "PRESCRIPTION_HMAC_SECRET" -Namespace $Namespace
+    if ($phiKey -in @("change-me-32-byte-phi-key", "")) { $phiKey = $null }
+    if ($hmacSecret -in @("change-me-hmac-secret", "")) { $hmacSecret = $null }
+    if (-not $phiKey) { $phiKey = New-SecureCredential -ByteCount 48 }
+    if (-not $hmacSecret) { $hmacSecret = New-SecureCredential -ByteCount 48 }
+    Set-KubernetesSecret -Name "healthtech-app-secrets" -Namespace $Namespace -HelmManaged -Data @{
+        DB_PASSWORD = $dbPassword
+        PHI_ENCRYPTION_KEY = $phiKey
+        PRESCRIPTION_HMAC_SECRET = $hmacSecret
+    }
+    Show-Success "Local database and application secrets are present in namespace '$Namespace'."
+}
+
 function Get-ToolInventory {
     $tools = @(
         @{ Name = "docker";    Purpose = "Container runtime & build" },
@@ -386,14 +445,10 @@ function Invoke-GlitchTip {
         }
         & kubectl get namespace $applicationNamespace 1>$null 2>$null
         if ($LASTEXITCODE -ne 0) { throw "Application namespace '$applicationNamespace' does not exist. Deploy the application first." }
-        $secretManifest = [ordered]@{
-            apiVersion = "v1"; kind = "Secret"
-            metadata = @{ name = "glitchtip-client-dsn"; namespace = $applicationNamespace }
-            type = "Opaque"
-            stringData = @{ SENTRY_DSN = $BackendDsn; GLITCHTIP_DSN = $BrowserDsn }
-        } | ConvertTo-Json -Depth 8 -Compress
-        $secretManifest | & kubectl apply -f - | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Could not apply the GlitchTip DSN Secret." }
+        Set-KubernetesSecret -Name "glitchtip-client-dsn" -Namespace $applicationNamespace -Data @{
+            SENTRY_DSN = $BackendDsn
+            GLITCHTIP_DSN = $BrowserDsn
+        }
         & kubectl rollout restart deployment -n $applicationNamespace
         if ($LASTEXITCODE -ne 0) { throw "Could not restart workloads in '$applicationNamespace'." }
         Show-Success "GlitchTip DSNs stored in namespace '$applicationNamespace'; workloads restarted."
@@ -406,39 +461,18 @@ function Invoke-GlitchTip {
     & kubectl create namespace $namespace --dry-run=client -o yaml | & kubectl apply -f - | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Could not ensure namespace '$namespace'." }
 
-    function Get-GlitchTipSecretValue([string]$Name, [string]$Key) {
-        $encoded = & kubectl get secret $Name -n $namespace -o "jsonpath={.data.$Key}" 2>$null
-        if ($LASTEXITCODE -ne 0 -or -not $encoded) { return $null }
-        return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$encoded))
-    }
-    function Set-GlitchTipSecret([string]$Name, [hashtable]$Data) {
-        $manifest = [ordered]@{
-            apiVersion = "v1"; kind = "Secret"
-            metadata = @{ name = $Name; namespace = $namespace }
-            type = "Opaque"; stringData = $Data
-        } | ConvertTo-Json -Depth 8 -Compress
-        $manifest | & kubectl apply -f - | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Could not apply Kubernetes Secret '$Name'." }
-    }
-    function New-GlitchTipCredential([int]$ByteCount) {
-        $bytes = [byte[]]::new($ByteCount)
-        $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
-        return [Convert]::ToBase64String($bytes).TrimEnd("=").Replace("+", "A").Replace("/", "B")
-    }
-
-    $djangoKey = Get-GlitchTipSecretValue "glitchtip-django-secret" "SECRET_KEY"
+    $djangoKey = Get-KubernetesSecretValue -Name "glitchtip-django-secret" -Key "SECRET_KEY" -Namespace $namespace
     if (-not $djangoKey) {
-        $djangoKey = New-GlitchTipCredential 64
-        Set-GlitchTipSecret "glitchtip-django-secret" @{ SECRET_KEY = $djangoKey }
+        $djangoKey = New-SecureCredential -ByteCount 64
+        Set-KubernetesSecret -Name "glitchtip-django-secret" -Namespace $namespace -Data @{ SECRET_KEY = $djangoKey }
     }
-    $databasePassword = Get-GlitchTipSecretValue "glitchtip-postgres-auth" "POSTGRES_PASSWORD"
+    $databasePassword = Get-KubernetesSecretValue -Name "glitchtip-postgres-auth" -Key "POSTGRES_PASSWORD" -Namespace $namespace
     if (-not $databasePassword) {
-        $databasePassword = New-GlitchTipCredential 36
-        Set-GlitchTipSecret "glitchtip-postgres-auth" @{ POSTGRES_PASSWORD = $databasePassword }
+        $databasePassword = New-SecureCredential -ByteCount 36
+        Set-KubernetesSecret -Name "glitchtip-postgres-auth" -Namespace $namespace -Data @{ POSTGRES_PASSWORD = $databasePassword }
     }
     $databaseUrl = "postgresql://glitchtip:$databasePassword@glitchtip-db.glitchtip.svc.cluster.local:5432/glitchtip"
-    Set-GlitchTipSecret "glitchtip-database-url" @{ DATABASE_URL = $databaseUrl }
+    Set-KubernetesSecret -Name "glitchtip-database-url" -Namespace $namespace -Data @{ DATABASE_URL = $databaseUrl }
 
     & kubectl apply -f (Join-Path $minikubeDir "infra\glitchtip-postgres.yaml")
     if ($LASTEXITCODE -ne 0) { throw "Could not apply local GlitchTip PostgreSQL resources." }
@@ -488,6 +522,7 @@ switch ($Command) {
             if ($LASTEXITCODE -ne 0) { throw "Failed to start Minikube." }
         }
         & kubectl apply -f (Join-Path $minikubeDir "infra\namespaces.yaml")
+        Ensure-HealthTechMinikubeSecrets -Namespace $targetNs
         & kubectl apply -n $targetNs -f (Join-Path $minikubeDir "infra\data-stack.yaml")
         $istioOverlayDir = Join-Path $root "k8s\istio\overlays\minikube"
         if (Get-Command istioctl -ErrorAction SilentlyContinue) {

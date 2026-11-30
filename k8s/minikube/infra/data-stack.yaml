@@ -34,11 +34,14 @@ spec:
             - containerPort: 5432
           env:
             - name: POSTGRES_DB
-              value: healthtech
+              value: centromedico
             - name: POSTGRES_USER
-              value: healthtech
+              value: postgres
             - name: POSTGRES_PASSWORD
-              value: healthtech_dev_only
+              valueFrom:
+                secretKeyRef:
+                  name: healthtech-db-credentials
+                  key: POSTGRES_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           securityContext:
@@ -56,7 +59,7 @@ spec:
               memory: 512Mi
           readinessProbe:
             exec:
-              command: ["pg_isready", "-U", "healthtech"]
+              command: ["pg_isready", "-U", "postgres", "-d", "centromedico"]
             initialDelaySeconds: 10
             periodSeconds: 5
           volumeMounts:

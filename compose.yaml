@@ -170,6 +170,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     image: georgegxx/frontend:latest
+    pull_policy: build
     container_name: frontend
     ports:
       - "80:80"
@@ -219,7 +220,7 @@ services:
   # 11. Event Monitoring & Administration: Kafka UI
   # ============================================================================
   kafka-ui:
-    image: provectuslabs/kafka-ui:latest
+    image: provectuslabs/kafka-ui:v0.7.2
     container_name: kafka-ui
     environment:
       DYNAMIC_CONFIG_ENABLED: 'true'
@@ -239,6 +240,7 @@ services:
       context: ./notification-service
       dockerfile: Dockerfile
     image: georgegxx/notification-service:latest
+    pull_policy: build
     container_name: notification-service
     environment:
       PORT: 3005
@@ -281,6 +283,7 @@ services:
       context: ./appointment-service
       dockerfile: Dockerfile
     image: georgegxx/appointment-service:latest
+    pull_policy: build
     container_name: appointment-service
     environment:
       PORT: 3001
@@ -319,6 +322,7 @@ services:
       context: ./patient-service
       dockerfile: Dockerfile
     image: georgegxx/patient-service:latest
+    pull_policy: build
     container_name: patient-service
     environment:
       PORT: 3002
@@ -356,6 +360,7 @@ services:
       context: ./billing-service
       dockerfile: Dockerfile
     image: georgegxx/billing-service:latest
+    pull_policy: build
     container_name: billing-service
     environment:
       PORT: 3003
@@ -393,6 +398,7 @@ services:
       context: ./pharmacy-service
       dockerfile: Dockerfile
     image: georgegxx/pharmacy-service:latest
+    pull_policy: build
     container_name: pharmacy-service
     environment:
       PORT: 3004
@@ -430,6 +436,7 @@ services:
       context: ./staff-service
       dockerfile: Dockerfile
     image: georgegxx/staff-service:latest
+    pull_policy: build
     container_name: staff-service
     environment:
       PORT: 3007
@@ -468,6 +475,7 @@ services:
       context: ./clinical-records-service
       dockerfile: Dockerfile
     image: georgegxx/clinical-records-service:latest
+    pull_policy: build
     container_name: clinical-records-service
     environment:
       PORT: 3006

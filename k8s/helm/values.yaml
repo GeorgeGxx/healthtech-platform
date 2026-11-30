@@ -26,10 +26,10 @@ secrets:
   # Secret values must be provisioned out-of-band by the selected secret
   # manager (Vault/External Secrets, Key Vault CSI or a protected operator step).
   secretName: healthtech-app-secrets
-  create: true
-  postgresPassword: "change-me-in-vault"
-  phiEncryptionKey: "change-me-32-byte-phi-key"
-  prescriptionHmacSecret: "change-me-hmac-secret"
+  create: false
+  postgresPassword: ""
+  phiEncryptionKey: ""
+  prescriptionHmacSecret: ""
 
 keyVault:
   enabled: false

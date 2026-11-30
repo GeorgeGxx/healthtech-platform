@@ -26,6 +26,8 @@ Azure is the intended cloud provider, but cloud deployment and Terraform apply a
 ./platform-minikube.ps1 sync-diagrams
 ```
 
+The Minikube bootstrap creates random database and PHI/HMAC secrets once and reuses them across PostgreSQL and the Helm release. Its local PostgreSQL identity matches Compose (`postgres` / `centromedico`); the values are not stored in Git or printed by the CLI.
+
 ## 2. Docker Compose Quickstart
 ```powershell
 docker compose up -d --build
