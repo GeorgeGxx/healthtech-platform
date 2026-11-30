@@ -1,17 +1,14 @@
 # GlitchTip error tracking
 
-## Selected release
+## Scope and safety
 
-- GlitchTip image: `glitchtip/glitchtip:7.0.0` (exact stable tag; latest stable observed on 2026-11-18).
-- Official Helm chart: `9.2.0`, appVersion `7.0.0` (chart digest `sha256:a14b1face40ee3631ae017d5ed213ee19536f94e5d568cf06675eb9e8b8bf8f5`).
-- Local database: PostgreSQL `18.7` (`postgres:18.7-alpine`); GlitchTip 7.0 requires PostgreSQL 15 or newer. The official installation page still says 14+, so the 7.0 release note takes precedence.
-- Kubernetes uses the chart's authenticated Valkey deployment. Local Compose does not add Valkey.
+GlitchTip 7.0.0 is configured as an opt-in local error tracker. It complements Elastic/OTel and must not receive PHI, clinical content, patient identifiers, request bodies, headers, or authentication data. The Sentry-compatible SDK hooks are already initialized in the seven NestJS services and Angular frontend; they remove request/user/context/extra/breadcrumb/message data, redact exception values, disable tracing, and attach only service/environment tags. Keep the DSN blank until the local instance is ready.
 
-## Local Compose
+Azure is still a gated target. The manual Azure DevOps pipeline now requires the explicit `enableCloudDeploy: true` parameter and the protected `healthtech-<environment>` approval. This does not enable or run cloud deployment. The chart values are pinned to GlitchTip 7.0.0 and chart 9.2.0.
 
-This instance is opt-in, isolated from the healthcare database, and bound to loopback on port 8091. Use synthetic data only.
+## Docker Compose
 
-The PostgreSQL 18 image mounts its data volume at `/var/lib/postgresql`. This configuration is for a new PostgreSQL 18 data directory; it does not migrate an existing PostgreSQL 16 volume. Back up and migrate existing data with `pg_dump`/restore before switching.
+The Compose overlay is isolated from the healthcare database, binds only to loopback on port 8091, and uses PostgreSQL 18.7. It explicitly sets an empty `VALKEY_URL`, so GlitchTip uses PostgreSQL for queue/cache and does not depend on the platform Redis service. The password must be URL-safe because it is interpolated into `DATABASE_URL`.
 
 ```powershell
 $env:GLITCHTIP_DB_PASSWORD = '<URL-safe local password>'
@@ -19,21 +16,16 @@ $env:GLITCHTIP_SECRET_KEY = '<generated random secret>'
 docker compose -f compose.yaml -f compose.glitchtip.yaml --profile glitchtip up -d glitchtip
 ```
 
-Open `http://localhost:8091` and create a project. Store its DSN in an untracked local environment as `GLITCHTIP_DSN`. Never configure a public/shared GlitchTip endpoint. Stop without deleting data using `docker compose -f compose.yaml -f compose.glitchtip.yaml --profile glitchtip down` (omit `-v`).
+Open `http://localhost:8091`, create a local admin and project, then set the project's backend DSN as `GLITCHTIP_BACKEND_DSN` and browser DSN as `VITE_GLITCHTIP_DSN` in the ignored local `.env`. Backend SDKs read `SENTRY_DSN`; the Angular runtime config reads `GLITCHTIP_DSN`, which the overlay maps from `VITE_GLITCHTIP_DSN`. Restart the services after changing DSNs. Blank values keep reporting disabled. Use synthetic test events only.
 
-## AKS deployment
+The PostgreSQL 18 data volume is mounted at `/var/lib/postgresql`. This is a new data directory; it does not migrate data from a PostgreSQL 16 volume. Do not remove the volume when stopping the stack. Back up event history before deleting or recreating it.
 
-The official Helm chart is `glitchtip` version `9.2.0` from `https://gitlab.com/api/v4/projects/16325141/packages/helm/stable`; environment values are in `k8s/helm/glitchtip/`. Create `glitchtip-django-secret` (`SECRET_KEY`) and `glitchtip-database-url` (`DATABASE_URL`) through Azure Key Vault and the existing workload identity/secret delivery path before deployment. Use a private Azure Database for PostgreSQL Flexible Server 18 instance with backups; Azure manages the minor version. The chart's authenticated Valkey is enabled for queue/cache use.
+## Minikube
 
-The chart does not enable ingress. Use private AKS networking and configure a private DNS name and TLS before production (`errors.example.invalid` is a placeholder). Configure retention to match the approved health-data policy; the sample's 30-day setting is for local/development use only. No AKS apply, compliance review, or cloud ingestion validation was performed.
+`k8s/helm/glitchtip/values-minikube.yaml` is the pinned official-chart override, not a complete local installation. It expects the `glitchtip-django-secret` (`SECRET_KEY`) and `glitchtip-database-url` (`DATABASE_URL`) secrets plus a reachable PostgreSQL 15+ database. No Minikube GlitchTip database provisioner or installer is currently checked in. Before using the chart, provision those resources locally, then install chart 9.2.0 and port-forward its service to `localhost:8091`. The frontend DSN must use the browser-reachable forwarded URL; service pods need a DSN reachable from inside the cluster. Keep those DSNs in a Secret in the application namespace and do not commit them.
 
-## PHI protection and status
+Do not use Azure Key Vault, AKS credentials, or Azure deployment steps for local Minikube. For AKS, provision the chart secrets through the approved secret-delivery path and retain the pipeline opt-in and environment approval. Cloud ingress remains disabled and `errors.example.invalid` is only a placeholder.
 
-The Compose overlay passes `GLITCHTIP_DSN` to service containers; blank DSNs disable sending. Sentry SDK setup, PHI sanitization, and ingestion verification remain pending. Until a documented security/compliance review approves a specific data flow, do not send PHI, clinical content, patient identifiers, request bodies, headers, or authentication data. The existing Elastic/OTel stack remains the telemetry system; GlitchTip is only for sanitized error groups and release metadata.
+## Retention and GlitchTip 7 upgrade notes
 
-The repository package manifest reports Angular 22, while the mission brief names Angular 21. The manifest and lockfile are the implementation baseline; no framework downgrade was made.
-# Audit status
-
-All seven NestJS services and the Angular frontend initialize GlitchTip-compatible SDKs. Backend DSN is read from `SENTRY_DSN`; Angular loads its browser DSN from the runtime configuration. Event hooks omit request, user, context, extra, breadcrumb, message, and transaction payloads and redact exception text. Trace sampling is disabled.
-
-The AKS pipeline is manual and the cluster/connection values must be supplied. Preprovision the chart database, Django, Valkey, and application DSNs as Kubernetes secrets. Cloud ingress remains disabled. Validate with a synthetic event and confirm retention, backup, and alerting before calling the rollout complete.
+The current 30-day local retention override uses the supported `GLITCHTIP_RETENTION_DAYS` setting. GlitchTip 7 requires PostgreSQL 15 or newer. Before upgrading existing instances from versions earlier than 6.0.9, migrate through 6.2.6 first; back up the database before the major upgrade. GlitchTip 7 also changed trusted-proxy defaults, so any future reverse-proxy deployment must configure `TRUSTED_PROXIES` for its actual proxy ranges.

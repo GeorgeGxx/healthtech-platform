@@ -6,6 +6,10 @@ trigger: none
 pr: none
 
 parameters:
+  - name: enableCloudDeploy
+    displayName: Explicitly enable the paused Azure cloud deployment
+    type: boolean
+    default: false
   - name: environment
     displayName: AKS environment
     type: string
@@ -21,6 +25,7 @@ pool:
 
 stages:
   - stage: DeployGlitchTip
+    condition: and(succeeded(), eq('${{ parameters.enableCloudDeploy }}', 'true'))
     displayName: Deploy GlitchTip 7.0.0 with chart 9.2.0
     jobs:
       - deployment: Deploy
