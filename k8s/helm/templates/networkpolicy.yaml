@@ -55,6 +55,15 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: glitchtip
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 8000
     - ports:
         - protocol: TCP
           port: 443

@@ -22,7 +22,20 @@ The PostgreSQL 18 data volume is mounted at `/var/lib/postgresql`. This is a new
 
 ## Minikube
 
-`k8s/helm/glitchtip/values-minikube.yaml` is the pinned official-chart override, not a complete local installation. It expects the `glitchtip-django-secret` (`SECRET_KEY`) and `glitchtip-database-url` (`DATABASE_URL`) secrets plus a reachable PostgreSQL 15+ database. No Minikube GlitchTip database provisioner or installer is currently checked in. Before using the chart, provision those resources locally, then install chart 9.2.0 and port-forward its service to `localhost:8091`. The frontend DSN must use the browser-reachable forwarded URL; service pods need a DSN reachable from inside the cluster. Keep those DSNs in a Secret in the application namespace and do not commit them.
+After deploying HealthTech to Minikube, install GlitchTip and its isolated PostgreSQL 18 database through the unified CLI:
+
+```powershell
+.\platform-minikube.ps1 glitchtip -Action install
+kubectl port-forward -n glitchtip svc/glitchtip-web 8091:80
+```
+
+Create the first user and project at `http://localhost:8091`. Configure both project DSNs in the application namespace; the backend DSN should resolve to `glitchtip-web.glitchtip.svc.cluster.local`, while the browser DSN should use the forwarded `localhost:8091` URL:
+
+```powershell
+.\platform-minikube.ps1 glitchtip -Action configure -BackendDsn '<cluster-reachable DSN>' -BrowserDsn '<browser-reachable DSN>'
+```
+
+The CLI creates stable random secrets only when absent, keeps them in Kubernetes Secrets, provisions a persistent 2 GiB PostgreSQL volume, and installs the pinned GlitchTip chart. It does not print secret values. Use `-Action status` to inspect the local release. The DSNs remain optional until configured.
 
 Do not use Azure Key Vault, AKS credentials, or Azure deployment steps for local Minikube. For AKS, provision the chart secrets through the approved secret-delivery path and retain the pipeline opt-in and environment approval. Cloud ingress remains disabled and `errors.example.invalid` is only a placeholder.
 
