@@ -11,7 +11,7 @@ param(
         "up", "bootstrap", "start", "resume", "down", "stop", "destroy", "build",
         "test", "doctor", "verify", "status", "security-scan", "policy",
         "dast", "contract", "performance", "plan", "apply", "rollback", "unlock",
-        "urls", "glitchtip", "compose-secrets", "diagrams", "sync-diagrams", "tools", "help"
+        "urls", "glitchtip", "compose-secrets", "sonar", "diagrams", "sync-diagrams", "tools", "help"
     )]
     [string]$Command = "help",
 
@@ -30,7 +30,7 @@ param(
     [switch]$SkipCosignVerify = $false,
     [string]$LockId = "",
     [string]$TargetUrl = "http://127.0.0.1:8000",
-    [ValidateSet("install", "configure", "status")]
+    [ValidateSet("install", "configure", "status", "secrets", "mcp", "integrate")]
     [string]$Action = "install",
     [string]$BackendDsn = "",
     [string]$BrowserDsn = ""
@@ -435,6 +435,7 @@ function Show-Help {
 
   DevSecOps & Testing Commands (devsecops/):
     security-scan        Run Gitleaks, Semgrep, TFLint, Trivy, OPA Conftest, Cosign
+    sonar                Run local secret scan (default), MCP (-Action mcp), or Codex setup (-Action integrate)
     policy               Run OPA Conftest against rendered Helm manifests
     dast                 Run OWASP ZAP DAST baseline against -TargetUrl
     contract             Run Newman API contract suite
@@ -509,12 +510,39 @@ function Invoke-GlitchTip {
     Write-Host "Create the first user/project, then configure DSNs with -Command glitchtip -Action configure -BackendDsn <dsn> -BrowserDsn <dsn>."
 }
 
+function Invoke-SonarCli {
+    $sonarAction = if ($Action -in @("", "install")) { "secrets" } else { $Action }
+    if (-not (Get-Command sonar -ErrorAction SilentlyContinue)) {
+        throw "SonarQube CLI is not installed or is not on PATH. Install it and authenticate with 'sonar auth login'."
+    }
+    switch ($sonarAction) {
+        "secrets" {
+            & sonar analyze secrets $root
+            if ($LASTEXITCODE -ne 0) { throw "SonarQube CLI secret scan failed with exit code $LASTEXITCODE." }
+        }
+        "mcp" {
+            Push-Location $root
+            try {
+                & sonar run mcp --read-only
+                if ($LASTEXITCODE -ne 0) { throw "SonarQube MCP server exited with code $LASTEXITCODE." }
+            } finally { Pop-Location }
+        }
+        "integrate" {
+            Write-Host "This action updates the current user's Codex MCP configuration." -ForegroundColor Yellow
+            & sonar integrate codex --non-interactive
+            if ($LASTEXITCODE -ne 0) { throw "SonarQube Codex MCP integration failed with exit code $LASTEXITCODE." }
+        }
+        default { throw "Select -Action secrets|mcp|integrate for SonarQube." }
+    }
+}
+
 switch ($Command) {
     "glitchtip"     { Invoke-GlitchTip }
     "compose-secrets" { Initialize-ComposeSecrets }
     "help"          { Show-Help }
     "tools"         { Show-Banner "Tooling Inventory"; Get-ToolInventory }
     "security-scan" { Invoke-DevSecOpsGates -IncludeRenderedPolicy:$true }
+    "sonar"         { Invoke-SonarCli }
     "policy"        {
         $tmpYaml = Join-Path ([System.IO.Path]::GetTempPath()) "healthtech-rendered.yaml"
         & helm template $helmRelease $helmChartDir --namespace $targetNs | Set-Content -Path $tmpYaml -Encoding UTF8
