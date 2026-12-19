@@ -5,6 +5,8 @@
 ## 1. Unified Local CLI (`platform-minikube.ps1`)
 
 Azure is the intended cloud provider, but cloud deployment and Terraform apply are currently disabled. Review [Cloud Deployment Status](./CLOUD_DEPLOYMENT_STATUS.md) before any Azure operation. Do not run `apply` while the opt-in remains disabled.
+
+Local Minikube also installs the Istio mesh, Kiali, and a small ephemeral Prometheus instance for mesh traffic metrics. Kiali and Vault are ClusterIP-only; use the port-forward commands from `platform-minikube.ps1 urls` to access them. The bootstrap synchronizes its generated local app/database credentials into Vault KV v2 at `secret/healthtech/<namespace>`. Vault uses dev mode and ephemeral storage for experimentation only; Azure deployments continue to use the Azure Key Vault integration.
 ```powershell
 # Audit local tooling & run all 6 DevSecOps shift-left gates
 ./platform-minikube.ps1 tools

@@ -135,6 +135,59 @@ function Ensure-HealthTechMinikubeSecrets {
     Show-Success "Local database and application secrets are present in namespace '$Namespace'."
 }
 
+function Ensure-HealthTechVault {
+    $vaultManifest = Join-Path $minikubeDir "infra\vault.yaml"
+    & kubectl apply -f $vaultManifest | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not create the local Vault namespace." }
+
+    $token = Get-KubernetesSecretValue -Name "healthtech-vault-token" -Key "token" -Namespace "vault"
+    if (-not $token) { $token = New-SecureCredential -ByteCount 36 }
+    Set-KubernetesSecret -Name "healthtech-vault-token" -Namespace "vault" -Data @{ token = $token }
+    & kubectl apply -f $vaultManifest | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not deploy local HashiCorp Vault." }
+    & kubectl wait -n vault --for=condition=available deployment/vault --timeout=180s | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Local Vault did not become ready." }
+    Show-Success "Local HashiCorp Vault is ready (ephemeral Minikube storage; not an Azure production secret store)."
+}
+
+function Sync-HealthTechSecretsToVault {
+    param([Parameter(Mandatory = $true)][string]$Namespace)
+
+    $token = Get-KubernetesSecretValue -Name "healthtech-vault-token" -Key "token" -Namespace "vault"
+    if (-not $token) { throw "The local Vault token Secret is missing." }
+    $dbSecret = (& kubectl get secret healthtech-db-credentials -n $Namespace -o json 2>$null | ConvertFrom-Json)
+    $appSecret = (& kubectl get secret healthtech-app-secrets -n $Namespace -o json 2>$null | ConvertFrom-Json)
+    if ($LASTEXITCODE -ne 0 -or -not $dbSecret -or -not $appSecret) { throw "Could not read generated HealthTech Kubernetes secrets for Vault synchronization." }
+    $secretData = @{}
+    foreach ($item in @(@{ Secret = $dbSecret; Prefix = "DB_" }, @{ Secret = $appSecret; Prefix = "" })) {
+        foreach ($key in $item.Secret.data.PSObject.Properties.Name) {
+            $decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$item.Secret.data.$key))
+            $secretData["$($item.Prefix)$key"] = $decoded
+        }
+    }
+
+    $forward = Start-Process -FilePath "kubectl" -ArgumentList @("port-forward", "-n", "vault", "svc/vault", "18200:8200") -WindowStyle Hidden -PassThru
+    try {
+        $ready = $false
+        for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            if ($forward.HasExited) { throw "Could not start the local Vault port-forward." }
+            try { Invoke-RestMethod -Uri "http://127.0.0.1:18200/v1/sys/health" -TimeoutSec 2 | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 300 }
+        }
+        if (-not $ready) { throw "Local Vault did not respond through port-forward." }
+        $headers = @{ "X-Vault-Token" = $token }
+        try { Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:18200/v1/sys/mounts/secret" -Headers $headers -TimeoutSec 5 | Out-Null }
+        catch {
+            $mountBody = @{ type = "kv"; options = @{ version = "2" } } | ConvertTo-Json -Compress
+            Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18200/v1/sys/mounts/secret" -Headers $headers -ContentType "application/json" -Body $mountBody -TimeoutSec 5 | Out-Null
+        }
+        $body = @{ data = $secretData } | ConvertTo-Json -Depth 8 -Compress
+        Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18200/v1/secret/data/healthtech/$Namespace" -Headers $headers -ContentType "application/json" -Body $body -TimeoutSec 10 | Out-Null
+        Show-Success "HealthTech local application and database secrets synchronized to Vault KV v2 without printing values."
+    } finally {
+        if ($forward -and -not $forward.HasExited) { Stop-Process -Id $forward.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 function Initialize-ComposeSecrets {
     $envFile = Join-Path $root ".env"
     if (Test-Path -LiteralPath $envFile) {
@@ -572,19 +625,29 @@ switch ($Command) {
             if ($LASTEXITCODE -ne 0) { throw "Failed to start Minikube." }
         }
         & kubectl apply -f (Join-Path $minikubeDir "infra\namespaces.yaml")
+        Ensure-HealthTechVault
         Ensure-HealthTechMinikubeSecrets -Namespace $targetNs
+        Sync-HealthTechSecretsToVault -Namespace $targetNs
         & kubectl apply -n $targetNs -f (Join-Path $minikubeDir "infra\data-stack.yaml")
         $istioOverlayDir = Join-Path $root "k8s\istio\overlays\minikube"
         if (Get-Command istioctl -ErrorAction SilentlyContinue) {
-            Show-Step "Installing/updating Istio Service Mesh (Minikube overlay)..."
+            Show-Info "Installing/updating Istio Service Mesh (Minikube overlay)..."
             & istioctl install -y -f (Join-Path $istioOverlayDir "istio-operator.yaml")
             if ($LASTEXITCODE -eq 0) {
                 & kubectl apply -n $targetNs -k $istioOverlayDir
+                if ($LASTEXITCODE -ne 0) { throw "Could not apply the HealthTech Istio policies." }
+                & kubectl apply -f (Join-Path $minikubeDir "infra\istio-prometheus.yaml")
+                if ($LASTEXITCODE -ne 0) { throw "Could not deploy the Istio metrics collector for Kiali." }
+                & kubectl apply -f (Join-Path $minikubeDir "infra\kiali.yaml")
+                if ($LASTEXITCODE -ne 0) { throw "Could not deploy Kiali." }
+                & kubectl wait -n observability --for=condition=available deployment/prometheus deployment/kiali --timeout=180s | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "Prometheus or Kiali did not become ready." }
+                Show-Success "Istio and Kiali are ready; Kiali is exposed only through kubectl port-forward."
             } else {
-                Show-Warn "istioctl install returned non-zero; skipping Istio CRD apply."
+                throw "istioctl could not install the required Minikube mesh."
             }
         } else {
-            Show-Warn "istioctl not found in PATH — skipping Istio Service Mesh install (Kong Gateway still routes traffic)."
+            throw "istioctl is required to bootstrap the configured HealthTech Minikube Istio mesh."
         }
         Sync-PlatformImagesIntoMinikube -ForceBuild:$Build
         & helm upgrade --install $helmRelease $helmChartDir --namespace $targetNs --create-namespace --values (Join-Path $helmChartDir "values-$targetCloudEnv.yaml") --wait --timeout 5m
@@ -618,6 +681,8 @@ switch ($Command) {
         Write-Host "  Frontend SPA (Angular) : http://127.0.0.1:80" -ForegroundColor Green
         Write-Host "  Kong API Gateway       : http://127.0.0.1:8000 (Admin: :8001)" -ForegroundColor Green
         Write-Host "  Keycloak IAM           : http://127.0.0.1:8080 (realm: healthtech-realm)" -ForegroundColor Green
+        Write-Host "  Vault (local only)     : kubectl port-forward -n vault svc/vault 8200:8200" -ForegroundColor Green
+        Write-Host "  Kiali (mesh graph)     : kubectl port-forward -n observability svc/kiali 20001:20001 (then /kiali/)" -ForegroundColor Green
         Write-Host "  Kibana Observability   : http://127.0.0.1:5601" -ForegroundColor Green
         foreach ($svc in $HealthTechServices | Where-Object { $_.Port -ne 80 }) {
             Write-Host ("  {0,-24}: http://127.0.0.1:{1}{2}" -f $svc.Name, $svc.Port, $svc.Health) -ForegroundColor Cyan
