@@ -8,7 +8,7 @@ services:
     environment:
       POSTGRES_DB: centromedico
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
       PGDATA: /var/lib/postgresql/data
     ports:
       - "127.0.0.1:5432:5432"
@@ -28,14 +28,14 @@ services:
   redis:
     image: redis:8.8.1-alpine
     container_name: redis
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-dev-redis-password}
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?required}
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-dev-redis-password} ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:?required} ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -115,9 +115,9 @@ services:
       - KC_DB=postgres
       - KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak
       - KC_DB_USERNAME=postgres
-      - KC_DB_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - KC_DB_PASSWORD=${POSTGRES_PASSWORD:?required}
       - KEYCLOAK_ADMIN=${KEYCLOAK_ADMIN:-admin}
-      - KEYCLOAK_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      - KEYCLOAK_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:?required}
       - KC_HTTP_PORT=8080
       - KC_HEALTH_ENABLED=true
       - KC_METRICS_ENABLED=true
@@ -146,8 +146,8 @@ services:
       - KONG_ADMIN_LISTEN=127.0.0.1:8001
       - KONG_PROXY_LISTEN=0.0.0.0:8000, 0.0.0.0:8443 ssl
     ports:
-      - "8000:8000" # Main HTTP Proxy
-      - "8443:8443" # HTTPS Proxy
+      - "127.0.0.1:8000:8000" # Main HTTP Proxy
+      - "127.0.0.1:8443:8443" # HTTPS Proxy
       - "127.0.0.1:8001:8001" # Admin API (localhost only)
     volumes:
       - ./kong/kong.yml:/etc/kong/kong.yml:ro
@@ -173,7 +173,7 @@ services:
     pull_policy: build
     container_name: frontend
     ports:
-      - "80:80"
+      - "127.0.0.1:80:80"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1/ || exit 1"]
       interval: 10s
@@ -247,13 +247,13 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
       DB_NAME: centromedico
       KAFKA_BROKER: kafka:9092
       KAFKAJS_NO_PARTITIONER_WARNING: 1
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-dev-redis-password}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
       DEV_AUTH_ENABLED: ${DEV_AUTH_ENABLED:-false}
       KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/healthtech-realm/protocol/openid-connect/certs
       OTEL_EXPORTER_OTLP_ENDPOINT: http://elastic-agent:4318
@@ -290,7 +290,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
       DB_NAME: centromedico
       KAFKA_BROKER: kafka:9092
       KAFKAJS_NO_PARTITIONER_WARNING: 1
@@ -329,7 +329,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
       DB_NAME: centromedico
       KAFKA_BROKER: kafka:9092
       KAFKAJS_NO_PARTITIONER_WARNING: 1
@@ -367,7 +367,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
       DB_NAME: centromedico
       KAFKA_BROKER: kafka:9092
       KAFKAJS_NO_PARTITIONER_WARNING: 1
@@ -405,7 +405,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
       DB_NAME: centromedico
       KAFKA_BROKER: kafka:9092
       KAFKAJS_NO_PARTITIONER_WARNING: 1
@@ -443,11 +443,11 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
       DB_NAME: centromedico
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-dev-redis-password}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
       DEV_AUTH_ENABLED: ${DEV_AUTH_ENABLED:-false}
       KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/healthtech-realm/protocol/openid-connect/certs
       OTEL_EXPORTER_OTLP_ENDPOINT: http://elastic-agent:4318
@@ -482,7 +482,7 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       DB_USER: postgres
-      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
       DB_NAME: centromedico
       ELASTICSEARCH_URL: http://elasticsearch:9200
       PHI_ENCRYPTION_KEY: ${PHI_ENCRYPTION_KEY:-}

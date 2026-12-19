@@ -15,9 +15,9 @@ All shift-left, supply-chain, policy, and post-deploy verification controls live
 
 ## 2. Azure DevOps Pipelines (`azure-devops/`)
 - **Infrastructure (`azure-devops/pipelines/infra.yml` + `templates/infra-stages.yml`):**
-  1. TFLint + Trivy IaC security scan
-  2. `terraform fmt`, `validate`, and saved `plan` artifact (the plan stage uses an Azure DevOps AzureCLI service connection and is cloud-connected)
+  1. Trivy IaC scan of the repository runs on matching pushes and pull requests without Azure credentials; protected branches block `HIGH`/`CRITICAL` findings, other branches report warnings.
+  2. `terraform fmt`, `validate`, and an optional saved `plan` artifact. TFLint and the cloud-connected plan stage run only when `enableCloudPlanApply` is explicitly enabled.
   3. Optional environment-gated `apply` to `dev`, `staging`, and `prod` (Dual-Dataplane); it is excluded unless explicitly enabled.
 - **8 Service Pipelines (`azure-devops/pipelines/<service>.yml` + `templates/app-stages.yml`):**
   - `frontend.yml`, `appointment-service.yml`, `patient-service.yml`, `billing-service.yml`, `pharmacy-service.yml`, `notification-service.yml`, `clinical-records-service.yml`, `staff-service.yml`
-  - Validation stages include Unit Tests -> SAST/Secrets -> BuildKit Image + CycloneDX SBOM -> Trivy Container Scan -> Conftest & Cosign Gate. Azure ACR push, AKS deployment, post-deployment checks, and rollback stages are conditional on the disabled-by-default `enableCloudDeploy` opt-in.
+  - Validation stages use Semgrep for SAST, Gitleaks for secrets, and Trivy for dependency/IaC and container scans, then publish a CycloneDX SBOM and run Conftest/Cosign gates. Azure ACR push, AKS deployment, post-deployment checks, and rollback stages are conditional on the disabled-by-default `enableCloudDeploy` opt-in.

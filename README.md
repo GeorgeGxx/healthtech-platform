@@ -149,6 +149,7 @@ The platform implements the 3 pillars of modern observability using stable nativ
 ### 1. Start with Docker Compose (PostgreSQL 18, Redis 8.8.1, Keycloak 26.8.1, Kong 3.9.4, Elastic 9.5.5, Kibana, NestJS 12, and Nginx)
 ```powershell
 cd c:\Users\jorge\codegxx\healthtech-platform
+./platform-minikube.ps1 compose-secrets
 docker compose up -d --build
 ```
 

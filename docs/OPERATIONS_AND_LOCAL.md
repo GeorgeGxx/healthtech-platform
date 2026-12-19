@@ -30,6 +30,8 @@ The Minikube bootstrap creates random database and PHI/HMAC secrets once and reu
 
 ## 2. Docker Compose Quickstart
 ```powershell
+./platform-minikube.ps1 compose-secrets
 docker compose up -d --build
 ```
+The CLI creates the ignored `.env` only when it does not already exist; it keeps existing volume credentials unchanged. Compose services that need a password now fail with a short `required` message if it is missing.
 Endpoints: Frontend `:80`, Kong `:8000`, Keycloak `:8080`, Kibana `:5601`, Kafka UI `:8085`.

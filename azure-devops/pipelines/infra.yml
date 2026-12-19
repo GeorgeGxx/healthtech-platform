@@ -8,7 +8,9 @@ trigger:
     include:
       - terraform/environments/azure/**
       - terraform/modules/azure/**
-      - k8s/helm/Chart.yaml
+      - k8s/**
+      - '**/Dockerfile*'
+      - compose*.yaml
       - devsecops/iac/tflint/**
       - devsecops/compliance/trivy/**
       - azure-devops/pipelines/infra.yml
@@ -21,7 +23,9 @@ pr:
     include:
       - terraform/environments/azure/**
       - terraform/modules/azure/**
-      - k8s/helm/Chart.yaml
+      - k8s/**
+      - '**/Dockerfile*'
+      - compose*.yaml
       - devsecops/iac/tflint/**
       - devsecops/compliance/trivy/**
       - azure-devops/templates/infra-stages.yml
@@ -49,6 +53,22 @@ stages:
       - job: ValidateAzureTerraform
         steps:
           - checkout: self
+          - script: |
+              set -euo pipefail
+              curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/v0.77.0/contrib/install.sh \
+                | sh -s -- -b /usr/local/bin v0.77.0
+              gate() {
+                if "$@"; then return 0; fi
+                if [ "$(isProtectedBranch)" = "True" ]; then
+                  echo "##vso[task.logissue type=error]Gate failed: $*"; return 1
+                fi
+                echo "##vso[task.logissue type=warning]Advisory finding (non-protected branch): $*"
+              }
+              gate trivy config \
+                --config devsecops/compliance/trivy/trivy.yaml \
+                --ignorefile devsecops/compliance/trivy/.trivyignore \
+                --severity HIGH,CRITICAL --exit-code 1 .
+            displayName: Trivy IaC scan (runs without cloud credentials)
           - task: TerraformInstaller@0
             inputs:
               terraformVersion: '1.16.2'

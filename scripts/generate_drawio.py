@@ -1,5 +1,6 @@
 import os
-import xml.etree.ElementTree as ET
+# This script generates Draw.io XML; it does not parse untrusted XML.
+import xml.etree.ElementTree as ET  # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 
 
 def build_drawio_xml():

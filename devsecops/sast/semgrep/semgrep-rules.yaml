@@ -1,6 +1,7 @@
 # ==============================================================================
-# Hotel Premium - Centralized Semgrep SAST Policy Ruleset
+# HealthTech - Centralized Semgrep SAST Policy Ruleset
 # Governed by Platform Security & DevSecOps Architecture
+# Target Semgrep CLI: 1.188.0
 # Version: 1.0.0 | Target Languages: Go 1.26, TypeScript/React, Python 3.12
 # ==============================================================================
 rules:

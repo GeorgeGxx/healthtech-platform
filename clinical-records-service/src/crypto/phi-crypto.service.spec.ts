@@ -60,7 +60,7 @@ describe('PhiCryptoService', () => {
 
     expect(() => new PhiCryptoService()).toThrow(/CRITICAL HIPAA/);
 
-    process.env.PHI_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef';
+    process.env.PHI_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
     process.env.PRESCRIPTION_HMAC_SECRET = 'hmac-secret-at-least-32-characters-long-1234';
     const prodSvc = new PhiCryptoService();
     expect(() => prodSvc.decryptPhi('arbitrary-plaintext')).toThrow(InternalServerErrorException);

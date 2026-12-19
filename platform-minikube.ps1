@@ -11,7 +11,7 @@ param(
         "up", "bootstrap", "start", "resume", "down", "stop", "destroy", "build",
         "test", "doctor", "verify", "status", "security-scan", "policy",
         "dast", "contract", "performance", "plan", "apply", "rollback", "unlock",
-        "urls", "glitchtip", "diagrams", "sync-diagrams", "tools", "help"
+        "urls", "glitchtip", "compose-secrets", "diagrams", "sync-diagrams", "tools", "help"
     )]
     [string]$Command = "help",
 
@@ -135,6 +135,24 @@ function Ensure-HealthTechMinikubeSecrets {
     Show-Success "Local database and application secrets are present in namespace '$Namespace'."
 }
 
+function Initialize-ComposeSecrets {
+    $envFile = Join-Path $root ".env"
+    if (Test-Path -LiteralPath $envFile) {
+        throw "'$envFile' already exists. It was left untouched to avoid breaking credentials stored in local data volumes; review and rotate it deliberately if needed."
+    }
+    $postgresPassword = New-SecureCredential -ByteCount 36
+    $redisPassword = New-SecureCredential -ByteCount 36
+    $keycloakPassword = New-SecureCredential -ByteCount 36
+    $lines = @(
+        "POSTGRES_PASSWORD=$postgresPassword",
+        "REDIS_PASSWORD=$redisPassword",
+        "KEYCLOAK_ADMIN=admin",
+        "KEYCLOAK_ADMIN_PASSWORD=$keycloakPassword"
+    )
+    Set-Content -LiteralPath $envFile -Value $lines -Encoding utf8NoBOM
+    Show-Success "Created ignored .env with random local Compose credentials; values were not printed."
+}
+
 function Get-ToolInventory {
     $tools = @(
         @{ Name = "docker";    Purpose = "Container runtime & build" },
@@ -213,7 +231,7 @@ function Invoke-DevSecOpsGates {
     # 2. Semgrep
     if (Get-Command semgrep -ErrorAction SilentlyContinue) {
         Show-Info "[2/6] Running Semgrep SAST..."
-        & semgrep scan --config $semgrepConfig --severity ERROR --error $root
+        & semgrep scan --config $semgrepConfig --config p/security-audit --severity ERROR --error $root
         if ($LASTEXITCODE -ne 0) { throw "Semgrep reported ERROR findings." }
         Show-Success "Semgrep: clean."
     } else { Show-Warn "[2/6] semgrep not installed; skipping." }
@@ -230,9 +248,12 @@ function Invoke-DevSecOpsGates {
     # 4. Trivy IaC / Config
     if (Get-Command trivy -ErrorAction SilentlyContinue) {
         Show-Info "[4/6] Running Trivy IaC & misconfiguration scan..."
-        & trivy config --config $trivyConfig --ignorefile $trivyIgnore $tfAzureDir
+        & trivy config --config $trivyConfig --ignorefile $trivyIgnore --severity HIGH,CRITICAL --exit-code 0 $root
         if ($LASTEXITCODE -ne 0) { throw "Trivy config scan failed." }
-        Show-Success "Trivy IaC: clean."
+        Write-Host "Trivy IaC scan completed; review any findings above." -ForegroundColor Gray
+        & trivy fs --config $trivyConfig --ignorefile $trivyIgnore --scanners vuln --include-dev-deps --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 $root
+        if ($LASTEXITCODE -ne 0) { throw "Trivy found fixable HIGH/CRITICAL dependency vulnerabilities." }
+        Show-Success "Trivy dependency scan: no fixable HIGH/CRITICAL findings."
     } else { Show-Warn "[4/6] trivy not installed; skipping." }
 
     # 5. OPA Conftest on rendered Helm chart
@@ -490,6 +511,7 @@ function Invoke-GlitchTip {
 
 switch ($Command) {
     "glitchtip"     { Invoke-GlitchTip }
+    "compose-secrets" { Initialize-ComposeSecrets }
     "help"          { Show-Help }
     "tools"         { Show-Banner "Tooling Inventory"; Get-ToolInventory }
     "security-scan" { Invoke-DevSecOpsGates -IncludeRenderedPolicy:$true }

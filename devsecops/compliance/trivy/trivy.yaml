@@ -1,4 +1,4 @@
-# Trivy 0.76.0 Configuration for Hotel Premium
+# Trivy 0.77.0 Configuration for HealthTech
 format: "table"
 severity:
   - "HIGH"
@@ -7,6 +7,16 @@ exit-code: 1
 ignore-unfixed: true
 
 scan:
+  skip-dirs:
+    - ".git"
+    - "node_modules"
+    - "dist"
+    - "build"
+    - "coverage"
+    - ".terraform"
+    - ".venv"
+    - "venv"
+    - "target"
   scanners:
     - "vuln"
     - "misconfig"
